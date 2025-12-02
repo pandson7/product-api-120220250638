@@ -1,0 +1,340 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Product API with DynamoDB, Lambda, and API Gateway'
+
+Resources:
+  # DynamoDB Table
+  ProductsTable120220250638:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ProductsTable120220250638
+      AttributeDefinitions:
+        - AttributeName: product_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: product_id
+          KeyType: HASH
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+
+  # IAM Role for Lambda Functions
+  LambdaExecutionRole120220250638:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: LambdaExecutionRole120220250638
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                Resource: !GetAtt ProductsTable120220250638.Arn
+
+  # Lambda Functions
+  GetProductsFunction120220250638:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: GetProductsFunction120220250638
+      Runtime: nodejs20.x
+      Handler: index.handler
+      Role: !GetAtt LambdaExecutionRole120220250638.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ProductsTable120220250638
+      Code:
+        ZipFile: |
+          const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+          const { DynamoDBDocumentClient, ScanCommand } = require('@aws-sdk/lib-dynamodb');
+
+          const client = new DynamoDBClient({});
+          const docClient = DynamoDBDocumentClient.from(client);
+
+          exports.handler = async (event) => {
+              console.log('Event:', JSON.stringify(event, null, 2));
+              
+              try {
+                  const command = new ScanCommand({
+                      TableName: process.env.TABLE_NAME,
+                  });
+                  
+                  const result = await docClient.send(command);
+                  
+                  return {
+                      statusCode: 200,
+                      headers: {
+                          'Content-Type': 'application/json',
+                          'Access-Control-Allow-Origin': '*',
+                          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+                          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+                      },
+                      body: JSON.stringify({
+                          products: result.Items || [],
+                          count: result.Count || 0,
+                      }),
+                  };
+              } catch (error) {
+                  console.error('Error:', error);
+                  return {
+                      statusCode: 500,
+                      headers: {
+                          'Content-Type': 'application/json',
+                          'Access-Control-Allow-Origin': '*',
+                      },
+                      body: JSON.stringify({
+                          error: 'Internal server error',
+                          message: error.message,
+                      }),
+                  };
+              }
+          };
+
+  GetProductByIdFunction120220250638:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: GetProductByIdFunction120220250638
+      Runtime: nodejs20.x
+      Handler: index.handler
+      Role: !GetAtt LambdaExecutionRole120220250638.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ProductsTable120220250638
+      Code:
+        ZipFile: |
+          const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+          const { DynamoDBDocumentClient, GetCommand } = require('@aws-sdk/lib-dynamodb');
+
+          const client = new DynamoDBClient({});
+          const docClient = DynamoDBDocumentClient.from(client);
+
+          exports.handler = async (event) => {
+              console.log('Event:', JSON.stringify(event, null, 2));
+              
+              try {
+                  const productId = event.pathParameters?.id;
+                  
+                  if (!productId) {
+                      return {
+                          statusCode: 400,
+                          headers: {
+                              'Content-Type': 'application/json',
+                              'Access-Control-Allow-Origin': '*',
+                          },
+                          body: JSON.stringify({
+                              error: 'Bad request',
+                              message: 'Product ID is required',
+                          }),
+                      };
+                  }
+                  
+                  const command = new GetCommand({
+                      TableName: process.env.TABLE_NAME,
+                      Key: {
+                          product_id: productId,
+                      },
+                  });
+                  
+                  const result = await docClient.send(command);
+                  
+                  if (!result.Item) {
+                      return {
+                          statusCode: 404,
+                          headers: {
+                              'Content-Type': 'application/json',
+                              'Access-Control-Allow-Origin': '*',
+                          },
+                          body: JSON.stringify({
+                              error: 'Not found',
+                              message: `Product with ID ${productId} not found`,
+                          }),
+                      };
+                  }
+                  
+                  return {
+                      statusCode: 200,
+                      headers: {
+                          'Content-Type': 'application/json',
+                          'Access-Control-Allow-Origin': '*',
+                          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+                          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+                      },
+                      body: JSON.stringify(result.Item),
+                  };
+              } catch (error) {
+                  console.error('Error:', error);
+                  return {
+                      statusCode: 500,
+                      headers: {
+                          'Content-Type': 'application/json',
+                          'Access-Control-Allow-Origin': '*',
+                      },
+                      body: JSON.stringify({
+                          error: 'Internal server error',
+                          message: error.message,
+                      }),
+                  };
+              }
+          };
+
+  # API Gateway
+  ProductApi120220250638:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: ProductApi120220250638
+      Description: Product API for accessing product specifications
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+
+  # API Gateway Resources
+  ProductsResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      ParentId: !GetAtt ProductApi120220250638.RootResourceId
+      PathPart: products
+
+  ProductByIdResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      ParentId: !Ref ProductsResource
+      PathPart: '{id}'
+
+  # API Gateway Methods
+  GetProductsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      ResourceId: !Ref ProductsResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetProductsFunction120220250638.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  GetProductByIdMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      ResourceId: !Ref ProductByIdResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetProductByIdFunction120220250638.Arn}/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # CORS Options Methods
+  ProductsOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      ResourceId: !Ref ProductsResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  ProductByIdOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      ResourceId: !Ref ProductByIdResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Lambda Permissions
+  GetProductsLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref GetProductsFunction120220250638
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:apigateway:${AWS::Region}::/restapis/${ProductApi120220250638}/stages/*/GET/products'
+
+  GetProductByIdLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref GetProductByIdFunction120220250638
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:apigateway:${AWS::Region}::/restapis/${ProductApi120220250638}/stages/*/GET/products/*'
+
+  # API Gateway Deployment
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - GetProductsMethod
+      - GetProductByIdMethod
+      - ProductsOptionsMethod
+      - ProductByIdOptionsMethod
+    Properties:
+      RestApiId: !Ref ProductApi120220250638
+      StageName: prod
+
+Outputs:
+  ApiUrl:
+    Description: 'Product API URL'
+    Value: !Sub 'https://${ProductApi120220250638}.execute-api.${AWS::Region}.amazonaws.com/prod'
+    Export:
+      Name: ProductApiUrl120220250638
+
+  TableName:
+    Description: 'DynamoDB Table Name'
+    Value: !Ref ProductsTable120220250638
+    Export:
+      Name: ProductsTableName120220250638
